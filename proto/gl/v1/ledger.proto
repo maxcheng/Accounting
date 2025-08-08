@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package gl.v1;
+
+option go_package = "github.com/acme/accounting-suite/proto/gl/v1;glv1";
+
+import "google/api/annotations.proto";
+
+// JournalLine represents a single line in a journal entry.
+message JournalLine {
+  string account_code = 1;
+  double debit        = 2;
+  double credit       = 3;
+  string remark       = 4;
+}
+
+// PostEntryRequest contains all information required to post a journal entry.
+message PostEntryRequest {
+  string tenant_id = 1;
+  string voucher_no = 2;
+  string date = 3;      // ISO‑8601 YYYY‑MM‑DD
+  string currency = 4;
+  repeated JournalLine lines = 5;
+}
+
+// PostEntryResponse returns the ID of the new entry.
+message PostEntryResponse {
+  string entry_id = 1;
+}
+
+// GetTrialBalanceRequest asks for a trial balance for a given accounting period.
+message GetTrialBalanceRequest {
+  string tenant_id = 1;
+  string period = 2; // e.g. 2025‑08
+}
+
+// TrialBalanceRow holds aggregated totals for an account in the trial balance.
+message TrialBalanceRow {
+  string account_code = 1;
+  string account_name = 2;
+  double debit        = 3;
+  double credit       = 4;
+  double balance      = 5; // debit - credit
+}
+
+// GetTrialBalanceResponse is a list of trial balance rows.
+message GetTrialBalanceResponse {
+  repeated TrialBalanceRow rows = 1;
+}
+
+// LedgerService defines ledger operations.
+service LedgerService {
+  // Post a new journal entry.
+  rpc PostEntry(PostEntryRequest) returns (PostEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/ledger/entries"
+      body: "*"
+    };
+  }
+  // Retrieve a trial balance for a given period.
+  rpc GetTrialBalance(GetTrialBalanceRequest) returns (GetTrialBalanceResponse) {
+    option (google.api.http) = {
+      get: "/v1/ledger/trial-balance"
+    };
+  }
+}
