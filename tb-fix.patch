@@ -1,0 +1,171 @@
+# 1) 套用 patch
+git apply <<'PATCH'
+diff --git a/services/gl-ledger/main.go b/services/gl-ledger/main.go
+index 0000000..1111111 100644
+--- a/services/gl-ledger/main.go
++++ b/services/gl-ledger/main.go
+@@ -1,12 +1,17 @@
+ package main
+ 
+ import (
+   "context"
+   "log"
+   "net"
+   "net/http"
+   "os"
++  "time"
+ 
+   glv1 "github.com/acme/accounting-suite/proto/gl/v1"
+   "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+   "github.com/jackc/pgx/v5/pgxpool"
+   "google.golang.org/grpc"
++  "google.golang.org/grpc/codes"
++  "google.golang.org/grpc/status"
+ )
+ 
+@@
+ func (s *server) PostEntry(ctx context.Context, in *glv1.PostEntryRequest) (*glv1.PostEntryResponse, error) {
+   tx, err := s.db.Begin(ctx)
+   if err != nil { return nil, err }
+   defer tx.Rollback(ctx)
+@@
+   if err := tx.Commit(ctx); err != nil { return nil, err }
+   return &glv1.PostEntryResponse{EntryId: entryID}, nil
+ }
+ 
++// ---- Trial Balance (index-friendly, includes empty accounts) ----
++func (s *server) GetTrialBalance(ctx context.Context, in *glv1.GetTrialBalanceRequest) (*glv1.GetTrialBalanceResponse, error) {
++  // period must be YYYY-MM
++  t, err := time.Parse("2006-01", in.GetPeriod())
++  if err != nil {
++    return nil, status.Error(codes.InvalidArgument, "period must be YYYY-MM")
++  }
++  start := t.Format("2006-01-02")
++  end   := t.AddDate(0,1,0).Format("2006-01-02")
++
++  const q = `
++    SELECT a.code, a.name,
++           COALESCE(SUM(l.debit),0)  AS debit,
++           COALESCE(SUM(l.credit),0) AS credit,
++           COALESCE(SUM(l.debit - l.credit),0) AS balance
++    FROM gl_account a
++    LEFT JOIN gl_line  l ON l.account_code = a.code
++    LEFT JOIN gl_entry e ON e.id = l.entry_id
++         AND e.tenant_id = a.tenant_id
++         AND e.posted_at >= $2
++         AND e.posted_at <  $3
++    WHERE a.tenant_id = $1
++    GROUP BY a.code, a.name
++    ORDER BY a.code;
++  `
++  rows, err := s.db.Query(ctx, q, in.GetTenantId(), start, end)
++  if err != nil { return nil, err }
++  defer rows.Close()
++
++  out := &glv1.GetTrialBalanceResponse{}
++  for rows.Next() {
++    var r glv1.TrialBalanceRow
++    if err := rows.Scan(&r.AccountCode, &r.AccountName, &r.Debit, &r.Credit, &r.Balance); err != nil {
++      return nil, err
++    }
++    out.Rows = append(out.Rows, &r)
++  }
++  return out, nil
++}
++
+diff --git a/db/migrations/002_perf_indexes.sql b/db/migrations/002_perf_indexes.sql
+new file mode 100644
+index 0000000..2222222
+--- /dev/null
++++ b/db/migrations/002_perf_indexes.sql
+@@ -0,0 +1,10 @@
++-- Performance indexes for Trial Balance and posting
++CREATE INDEX IF NOT EXISTS idx_gl_entry_tenant_posted_at
++  ON gl_entry (tenant_id, posted_at);
++
++CREATE INDEX IF NOT EXISTS idx_gl_line_account_entry
++  ON gl_line (account_code, entry_id);
++
++-- Optional: ensure account lookup is fast (usually PK/UK already)
++-- CREATE INDEX IF NOT EXISTS idx_gl_account_tenant_code
++--   ON gl_account (tenant_id, code);
+diff --git a/services/gl-ledger/main_test.go b/services/gl-ledger/main_test.go
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/services/gl-ledger/main_test.go
+@@ -0,0 +1,95 @@
++package main
++
++import (
++  "context"
++  "os"
++  "testing"
++
++  glv1 "github.com/acme/accounting-suite/proto/gl/v1"
++  "github.com/jackc/pgx/v5/pgxpool"
++)
++
++const testTenant = "00000000-0000-0000-0000-000000000999"
++
++func setupDB(t *testing.T) *pgxpool.Pool {
++  t.Helper()
++  dsn := os.Getenv("POSTGRES_DSN")
++  if dsn == "" {
++    dsn = "postgres://acct:acct@localhost:5432/acct?sslmode=disable"
++  }
++  db, err := pgxpool.New(context.Background(), dsn)
++  if err != nil { t.Fatalf("db: %v", err) }
++  // seed tenant & accounts
++  _, _ = db.Exec(context.Background(),
++    "INSERT INTO tenant(id,name) VALUES ($1,$2) ON CONFLICT DO NOTHING", testTenant, "TestCo")
++  _, _ = db.Exec(context.Background(),
++    `INSERT INTO gl_account(tenant_id,code,name,type) VALUES
++      ($1,'1101','Cash','ASSET'),
++      ($1,'4101','Sales','REVENUE')
++     ON CONFLICT DO NOTHING`, testTenant)
++  return db
++}
++
++func TestPostEntryAndTrialBalance(t *testing.T) {
++  db := setupDB(t)
++  defer db.Close()
++  s := &server{db: db}
++
++  // post a balanced entry
++  _, err := s.PostEntry(context.Background(), &glv1.PostEntryRequest{
++    TenantId:  testTenant,
++    VoucherNo: "UT-0001",
++    Date:      "2025-08-08",
++    Currency:  "TWD",
++    Lines: []*glv1.JournalLine{
++      {AccountCode: "1101", Debit: 1000},
++      {AccountCode: "4101", Credit: 1000},
++    },
++  })
++  if err != nil { t.Fatalf("PostEntry: %v", err) }
++
++  // trial balance for 2025-08
++  tb, err := s.GetTrialBalance(context.Background(), &glv1.GetTrialBalanceRequest{
++    TenantId: testTenant, Period: "2025-08",
++  })
++  if err != nil { t.Fatalf("GetTrialBalance: %v", err) }
++  if len(tb.Rows) == 0 { t.Fatalf("expect rows > 0") }
++
++  var sum float64
++  var has1101, has4101 bool
++  for _, r := range tb.Rows {
++    sum += r.Balance
++    if r.AccountCode == "1101" && r.Balance != 1000 {
++      t.Fatalf("1101 balance want 1000, got %v", r.Balance)
++    }
++    if r.AccountCode == "4101" && r.Balance != -1000 {
++      t.Fatalf("4101 balance want -1000, got %v", r.Balance)
++    }
++    if r.AccountCode == "1101" { has1101 = true }
++    if r.AccountCode == "4101" { has4101 = true }
++  }
++  if !has1101 || !has4101 { t.Fatalf("missing expected accounts") }
++  if sum != 0 { t.Fatalf("sum of balances must be 0, got %v", sum) }
++}
+PATCH
