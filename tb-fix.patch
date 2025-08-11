@@ -1,5 +1,3 @@
-# 1) 套用 patch
-git apply <<'PATCH'
 diff --git a/services/gl-ledger/main.go b/services/gl-ledger/main.go
 index 0000000..1111111 100644
 --- a/services/gl-ledger/main.go
@@ -168,4 +166,3 @@ index 0000000..3333333
 +  if !has1101 || !has4101 { t.Fatalf("missing expected accounts") }
 +  if sum != 0 { t.Fatalf("sum of balances must be 0, got %v", sum) }
 +}
-PATCH
