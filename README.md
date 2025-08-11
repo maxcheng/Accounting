@@ -7,19 +7,25 @@ The goal of this template is to help you get an MVP running quickly.  You can ex
 ## Repository Structure
 
 ```
-accounting-suite/
-├─ apps/                 # Front‑end applications
-│  └─ mobile/            # React Native app (Expo‑based)
-├─ services/             # Back‑end microservices
-│  └─ gl-ledger/         # General Ledger service (Go + gRPC)
-├─ proto/                # Protocol Buffer definitions and code generation config
+accounting/
+├─ services/
+│  └─ gl-ledger/
+│     ├─ main.go                  # M：加入 GetTrialBalance & imports
+│     └─ main_test.go             # A：新增基本測試
 ├─ db/
-│  └─ migrations/        # Database schema migrations
-├─ charts/               # Helm charts for Kubernetes deployment
-├─ .github/workflows/    # CI/CD pipeline definitions
-├─ docker-compose.yml    # Local development services (PostgreSQL, MinIO)
-├─ Makefile              # Convenience tasks for building and running
-└─ README.md
+│  └─ migrations/
+│     ├─ 001_init.sql             # 你既有的初始化
+│     └─ 002_perf_indexes.sql     # A：新增索引 migration（這次新增）
+├─ proto/
+│  └─ gl/
+│     └─ v1/
+│        └─ ledger.proto          # （確認已含 GetTrialBalance 定義與 HTTP 映射）
+├─ apps/
+│  └─ mobile/
+│     └─ App.tsx                  # RN Demo（可選）
+├─ docker-compose.yml
+├─ Makefile
+└─ （其他既有檔案）
 ```
 
 See the individual directories for more details.
