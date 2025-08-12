@@ -1,0 +1,60 @@
+# Harbor Helm Chart values customized for harbor.maxcheng.tw with Traefik
+# TLS is handled by Traefik's ACME (no cert-manager). Ensure Traefik is configured
+# with a certresolver named 'letsencrypt' and entrypoint 'websecure'.
+
+expose:
+  type: ingress
+  tls:
+    enabled: true
+    certSource: none  # TLS terminated by Traefik (ACME); no k8s secret provided by this chart
+  ingress:
+    className: traefik
+    hosts:
+      core: harbor.maxcheng.tw
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+      traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+      # Optional: redirect HTTP->HTTPS if you also expose on web
+      # traefik.ingress.kubernetes.io/router.middlewares: kube-system-redirect-https@kubernetescrd
+
+externalURL: https://harbor.maxcheng.tw
+
+harborAdminPassword: 'mT4y!aP7$Vw2^Rk9#Zq1@Dn6*Hb8%Lj'
+
+persistence:
+  enabled: true
+  resourcePolicy: keep
+  persistentVolumeClaim:
+    registry:
+      size: 100Gi
+      storageClass: longhorn
+    jobservice:
+      size: 5Gi
+      storageClass: longhorn
+    database:
+      size: 20Gi
+      storageClass: longhorn
+    redis:
+      size: 5Gi
+      storageClass: longhorn
+    trivy:
+      size: 5Gi
+      storageClass: longhorn
+
+# Internal services for a simple deployment
+database:
+  type: internal
+redis:
+  type: internal
+
+# Optional components
+notary:
+  enabled: false
+chartmuseum:
+  enabled: false
+
+trivy:
+  enabled: true
+  replicaCount: 1
+  resources: {}

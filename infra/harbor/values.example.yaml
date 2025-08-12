@@ -1,0 +1,98 @@
+# Harbor Helm Chart values (template)
+# Docs: https://github.com/goharbor/harbor-helm
+# Replace harbor.example.com with your domain and adjust storage sizes as needed.
+
+expose:
+  type: ingress
+  tls:
+    enabled: true
+    # If Traefik handles ACME TLS, set certSource: none. If using cert-manager, set certSource: secret
+    # and ensure the secret exists or is managed via Ingress annotations below.
+    certSource: none
+    secret:
+      secretName: harbor-tls
+  ingress:
+    className: traefik
+    hosts:
+      core: harbor.example.com
+      # notary: notary.harbor.example.com
+    annotations:
+      # Traefik (no cert-manager)
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+      traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+      # If you use cert-manager instead, remove the Traefik lines above and use:
+      # kubernetes.io/tls-acme: "true"
+      # cert-manager.io/cluster-issuer: letsencrypt
+
+# IMPORTANT: set to your public URL (must match expose.ingress.hosts.core)
+externalURL: https://harbor.example.com
+
+# Set a strong initial admin password (required on first install)
+harborAdminPassword: "ChangeMe-Strong#Passw0rd"
+
+# Persistence settings – tune sizes and ensure the storageClass exists (e.g., Longhorn)
+persistence:
+  enabled: true
+  resourcePolicy: keep
+  persistentVolumeClaim:
+    registry:
+      size: 100Gi
+      storageClass: longhorn
+    jobservice:
+      size: 5Gi
+      storageClass: longhorn
+    database:
+      size: 20Gi
+      storageClass: longhorn
+    redis:
+      size: 5Gi
+      storageClass: longhorn
+    trivy:
+      size: 5Gi
+      storageClass: longhorn
+    # ChartMuseum is disabled by default below; enable and size if you turn it on
+    chartmuseum:
+      size: 20Gi
+      storageClass: longhorn
+
+# Use embedded Postgres and Redis by default (simple, good for single-cluster installs)
+database:
+  type: internal
+redis:
+  type: internal
+
+# Optional components
+# otp:
+#   enabled: false
+notary:
+  enabled: false
+chartmuseum:
+  enabled: false
+
+trivy:
+  enabled: true
+  replicaCount: 1
+  resources: {}
+
+# Example basic resources; uncomment and tune if you need limits/requests
+# portal:
+#   resources:
+#     requests:
+#       cpu: 100m
+#       memory: 128Mi
+# core:
+#   resources:
+#     requests:
+#       cpu: 200m
+#       memory: 256Mi
+# jobservice:
+#   resources:
+#     requests:
+#       cpu: 200m
+#       memory: 256Mi
+# registry:
+#   resources:
+#     requests:
+#       cpu: 200m
+#       memory: 256Mi

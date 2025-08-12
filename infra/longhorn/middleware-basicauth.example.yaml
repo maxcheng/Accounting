@@ -1,0 +1,10 @@
+apiVersion: traefik.containo.us/v1alpha1
+kind: Middleware
+metadata:
+  name: longhorn-basicauth
+  namespace: longhorn-system
+spec:
+  basicAuth:
+    # Secret must contain key "users" with htpasswd-formatted lines: user:hash
+    secret: longhorn-basicauth-secret
+    realm: Longhorn
